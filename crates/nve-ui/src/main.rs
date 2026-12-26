@@ -1,6 +1,7 @@
 mod app;
 mod canvas_model;
 mod dialogs;
+mod raw_support;
 mod state;
 mod util;
 mod views;

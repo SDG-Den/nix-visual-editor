@@ -2,7 +2,7 @@
 
 Status: implemented and verified.
 
-Authority: `docs/design/v2/README.md`, `docs/design/v2/stack-decision.md`, `docs/design/v2/implementation-plan.md`, and `docs/design/v2/part1-build-plan.md`.
+Authority: `docs/design/v2/README.md`, `docs/design/v2/stack-decision.md`, `docs/design/v2/implementation-plan.md`, `docs/design/v2/part1-build-plan.md`, and `docs/design/v2/visual-editor-plan.md`.
 
 ## Result
 
@@ -22,7 +22,7 @@ Run from the repository root:
 | Command | Result |
 |---------|--------|
 | `nix develop .# -c cargo fmt --all -- --check` | clean |
-| `nix develop .# -c env XDG_RUNTIME_DIR=/run/user/1000 xvfb-run -a cargo test --workspace` | 65 tests passed, 0 failed |
+| `nix develop .# -c env XDG_RUNTIME_DIR=/run/user/1000 xvfb-run -a cargo test --workspace --locked` | 103 tests passed, 0 failed |
 | `nix flake check --cores 1` | all checks passed: `package`, `catalog`, `model`, `moduleEval`, `uiSmoke`, `vmInstall`, and `default` |
 | `nix build .#packages.x86_64-linux.default --no-link` | package builds and installs `nix-visual-editor` and `nve-cli` |
 | `nix develop .# -c xvfb-run -a nix run .# -- --smoke .` | GTK window opens on the repository and exits 0 |
@@ -37,26 +37,30 @@ The `vmInstall` check boots a disposable `x86_64-linux` NixOS VM, imports `nixos
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| Open a git repository or flake directly and edit real Nix files in place | implemented | `nve-edit` Workspace, `nve-ui` sidebar and structure views, edit CLI tests |
+| Open a git repository or flake directly and edit real Nix files in place | implemented | `nve-edit` Workspace, `nve-ui` Files sidebar and Canvas, edit CLI tests |
+| Visual editor canvas is the primary per-file surface | implemented | spatial node and edge Canvas with containers, leaf panels, expression nodes, collapse/expand, zoom, pan, drag/drop, and inspector actions |
+| Repository-level views are separated from per-file views | implemented | top-level Editor, Overview, Project, Actions; per-file Canvas and Raw text |
+| `flake.lock` is lock data, not a Nix source file | implemented | `.nix` filtering, core non-.nix model guard, Project lock routing, regression tests |
 | No separate document format and no manual save | implemented | Workspace persistence with debounce/atomic writes; UI autosave timer |
 | Round-trip stability and minimal splices | implemented | lossless syntax tests, anchored edit tests, exact byte undo/redo tests |
 | Preserve comments, formatting, attrpath style, quotes, indented strings, parentheses | implemented | syntax, edit, and workspace tests; source spans used for every splice |
 | Drag-and-drop, file drag creating relative paths, drop preview | implemented | GTK drag sources and drop targets, `nve-ui/src/util.rs` drop tests, confirmation dialog |
 | Modular architecture | implemented | separate model, syntax, edit, tooling, UI, and CLI crates |
-| Show available inputs, bindings, module arguments, and references | implemented | scopes and bindings in syntax model; expression view and inspector bindings sections |
+| Show available inputs, bindings, module arguments, and references | implemented | scopes and bindings in syntax model; Canvas and inspector bindings sections |
 | Search-first fields where choices are known | implemented | schema descriptors/catalogs, descriptor-aware dialogs, field widget tests |
-| Structural view with containers, leaf panels, FieldRows, lists, wrappers, calls, functions | implemented | syntax model tests, GTK structure view, UI smoke |
-| Expression view | implemented | expression nodes, scope summary, explicit nixd completion query |
-| File overview | implemented | overview graph tests, cairo diagram and node/edge list in GTK UI |
+| Canvas with containers, leaf panels, FieldRows, lists, wrappers, calls, functions | implemented | syntax model tests, GTK Canvas graph and layout tests, UI smoke |
+| Expression graph on Canvas | implemented | expression nodes and links in `canvas_model`, view filter and selection tests |
+| File overview | implemented | overview graph tests, cairo diagram and node/edge list, `.nix` and lock click routing |
 | Project semantic and inspector views | implemented | lock freshness, module/flake field metadata, provenance/state, evaluation results |
-| Raw text view and parse-error fallback | implemented | raw editor view, parse diagnostics, edit engine tests |
+| Raw text view with syntax highlighting and nixd LSP | implemented | rnix highlight ranges, nixd diagnostics, completion, hover, explicit states, raw view tests |
+| Parse-error fallback | implemented | raw editor view, parse diagnostics, edit engine tests |
 | Comments | implemented | comment ownership scanner, comment lifecycle tests, comment dialog |
-| Lists and list reorder | implemented | syntax list nodes, list edit and reorder tests, structure list controls |
+| Lists and list reorder | implemented | syntax list nodes, list edit and reorder tests, Canvas list nodes and inspector controls |
 | Flat/nested conversion | implemented | edit conversion tests and Nest/Flatten actions |
 | Undo and redo | implemented | Workspace history tests, UI Undo/Redo buttons |
 | Autosave, watcher, external conflicts, crash journal, layout cache | implemented | Workspace persistence tests and UI timers; cache and journal live outside repository |
 | Lock graph and freshness | implemented | lock parser tests, own lock freshness check, project view |
-| nixd integration | implemented with fallback | lazy stdio LSP client and probe in `nve-tooling`; explicit UI query; unavailable/error states when nixd is absent |
+| nixd integration | implemented with fallback | lazy stdio LSP client in `nve-tooling`: probe, diagnostics, completion, hover; explicit Raw text and Canvas queries; unavailable/error states when nixd is absent |
 | Evaluation service | implemented, opt-in | policy-checked `nix eval`/`nix flake show` service with bounded output, explicit UI action |
 | Schema runtime and pinned catalog subset | implemented | `SchemaRuntime`, `catalogs/part1.json`, catalog validation check, descriptor tests |
 | Action layer | implemented | action specs for lock preview/apply, flake check, package build, and flake outputs; confirmation, effects, previews, and states in tooling and GTK UI |

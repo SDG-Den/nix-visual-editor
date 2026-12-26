@@ -1,5 +1,5 @@
 use crate::dialogs;
-use crate::state::{AppState, NixdMsg, Section, Shared, EDITOR_TABS};
+use crate::state::{AppState, NixdMsg, RawNixdMsg, Section, Shared, EDITOR_TABS};
 use crate::util;
 use crate::views;
 use adw::prelude::*;
@@ -45,6 +45,9 @@ pub struct Ui {
     pub raw_span_label: gtk::Label,
     pub raw_info_label: gtk::Label,
     pub raw_apply_btn: gtk::Button,
+    pub raw_diag_btn: gtk::Button,
+    pub raw_complete_btn: gtk::Button,
+    pub raw_hover_btn: gtk::Button,
     pub actions_scrolled: ScrolledWindow,
     pub actions_box: gtk::Box,
     pub inspector_scrolled: ScrolledWindow,
@@ -304,6 +307,18 @@ pub fn build_ui(app: &gtk::Application, shared: &Shared) -> UiRef {
     raw_apply_btn.set_tooltip_text(Some(
         "Confirm and replace the whole file with the text below",
     ));
+    let raw_diag_btn = gtk::Button::with_label("Nixd diagnostics");
+    raw_diag_btn.set_tooltip_text(Some(
+        "Request nixd diagnostics for this file in a background thread (explicit action only)",
+    ));
+    let raw_complete_btn = gtk::Button::with_label("Complete at cursor");
+    raw_complete_btn.set_tooltip_text(Some(
+        "Request nixd completion at the raw cursor in a background thread (explicit action only)",
+    ));
+    let raw_hover_btn = gtk::Button::with_label("Hover at cursor");
+    raw_hover_btn.set_tooltip_text(Some(
+        "Request nixd hover at the raw cursor in a background thread (explicit action only)",
+    ));
     let raw_info_label = gtk::Label::new(None);
     raw_info_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     raw_info_label.set_hexpand(true);
@@ -311,16 +326,29 @@ pub fn build_ui(app: &gtk::Application, shared: &Shared) -> UiRef {
     raw_info_label.add_css_class("caption");
     raw_info_label.add_css_class("dim-label");
     raw_header.append(&raw_apply_btn);
-    raw_header.append(&raw_info_label);
+    raw_header.append(&raw_diag_btn);
+    raw_header.append(&raw_complete_btn);
+    raw_header.append(&raw_hover_btn);
     raw_root.append(&raw_header);
+    raw_root.append(&raw_info_label);
     let raw_span_label = gtk::Label::new(None);
     raw_span_label.set_xalign(0.0);
     raw_span_label.set_wrap(true);
     raw_span_label.add_css_class("caption");
     raw_span_label.add_css_class("dim-label");
     raw_root.append(&raw_span_label);
-    let raw_diag_box = gtk::Box::new(Orientation::Vertical, 2);
-    raw_root.append(&raw_diag_box);
+
+    // Raw text editor on the left, diagnostics/nixd panel on the right.
+    let raw_diag_box = gtk::Box::new(Orientation::Vertical, 6);
+    raw_diag_box.set_margin_top(8);
+    raw_diag_box.set_margin_bottom(8);
+    raw_diag_box.set_margin_start(8);
+    raw_diag_box.set_margin_end(8);
+    let raw_side_scrolled = ScrolledWindow::new();
+    raw_side_scrolled.set_size_request(340, -1);
+    raw_side_scrolled.set_vexpand(true);
+    raw_side_scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    raw_side_scrolled.set_child(Some(&raw_diag_box));
     let raw_text_view = gtk::TextView::new();
     raw_text_view.set_monospace(true);
     raw_text_view.set_wrap_mode(gtk::WrapMode::None);
@@ -331,7 +359,17 @@ pub fn build_ui(app: &gtk::Application, shared: &Shared) -> UiRef {
     raw_scrolled.set_hexpand(true);
     raw_scrolled.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     raw_scrolled.set_child(Some(&raw_text_view));
-    raw_root.append(&raw_scrolled);
+    let raw_paned = gtk::Paned::new(Orientation::Horizontal);
+    raw_paned.set_start_child(Some(&raw_scrolled));
+    raw_paned.set_end_child(Some(&raw_side_scrolled));
+    raw_paned.set_position(620);
+    raw_paned.set_resize_start_child(true);
+    raw_paned.set_resize_end_child(false);
+    raw_paned.set_shrink_start_child(false);
+    raw_paned.set_shrink_end_child(false);
+    raw_paned.set_hexpand(true);
+    raw_paned.set_vexpand(true);
+    raw_root.append(&raw_paned);
     notebook.append_page(&raw_root, Some(&gtk::Label::new(Some("Raw text"))));
 
     if initial_tab == EDITOR_TABS[1] {
@@ -448,6 +486,9 @@ pub fn build_ui(app: &gtk::Application, shared: &Shared) -> UiRef {
         raw_span_label,
         raw_info_label,
         raw_apply_btn,
+        raw_diag_btn,
+        raw_complete_btn,
+        raw_hover_btn,
         actions_scrolled,
         actions_box,
         inspector_scrolled,
@@ -699,6 +740,28 @@ fn wire_events(ui: &UiRef, shared: &Shared) {
             });
         });
     }
+    // Explicit background nixd actions for the Raw view.
+    {
+        let shared = shared.clone();
+        let ui_c = ui.clone();
+        ui.raw_diag_btn.connect_clicked(move |_| {
+            views::raw::start_diagnostics(&shared, &ui_c);
+        });
+    }
+    {
+        let shared = shared.clone();
+        let ui_c = ui.clone();
+        ui.raw_complete_btn.connect_clicked(move |_| {
+            views::raw::start_completion(&shared, &ui_c);
+        });
+    }
+    {
+        let shared = shared.clone();
+        let ui_c = ui.clone();
+        ui.raw_hover_btn.connect_clicked(move |_| {
+            views::raw::start_hover(&shared, &ui_c);
+        });
+    }
     // Window close: flush writes and save layout.
     {
         let shared = shared.clone();
@@ -741,7 +804,8 @@ pub fn switch_section(shared: &Shared, ui: &UiRef, section: Section) {
         let mut state = shared.borrow_mut();
         state.active_section = section;
     }
-    ui.section_stack.set_visible_child_name(section.stack_name());
+    ui.section_stack
+        .set_visible_child_name(section.stack_name());
 }
 
 pub fn activate_file(shared: &Shared, ui: &UiRef, file: &str) -> bool {
@@ -760,7 +824,8 @@ pub fn activate_file(shared: &Shared, ui: &UiRef, file: &str) -> bool {
         state.active_section = Section::Editor;
         state.save_layout(ui.window.width(), ui.window.height());
     }
-    ui.section_stack.set_visible_child_name(Section::Editor.stack_name());
+    ui.section_stack
+        .set_visible_child_name(Section::Editor.stack_name());
     refresh_all(shared, ui);
     true
 }
@@ -1055,6 +1120,104 @@ fn poll_async(shared: &Shared, ui: &UiRef) {
                 Err(TryRecvError::Disconnected) => {
                     state.nixd_busy = false;
                     state.status = "nixd worker disconnected".to_string();
+                    changed = true;
+                }
+            }
+        }
+        if let Some(rx) = state.raw_nixd_rx.take() {
+            match rx.try_recv() {
+                Ok(message) => {
+                    let current_file = state.current_file.clone();
+                    let current_hash = state.model.as_ref().map(|model| model.hash.clone());
+                    match message {
+                        RawNixdMsg::Diagnostics {
+                            file,
+                            base_hash,
+                            result,
+                        } => {
+                            state.raw_diag_busy = false;
+                            let fresh = current_file.as_deref() == Some(file.as_str())
+                                && current_hash.as_deref() == Some(base_hash.as_str());
+                            if fresh {
+                                state.status = match &result {
+                                    Ok(items) => {
+                                        format!(
+                                            "nixd diagnostics: {} item(s) for {file}",
+                                            items.len()
+                                        )
+                                    }
+                                    Err(err) => {
+                                        format!("nixd diagnostics {}: {}", err.state, err.message)
+                                    }
+                                };
+                                state.raw_diag_result = Some(result);
+                            } else {
+                                state.status =
+                                    format!("Discarded stale nixd diagnostics for {file}");
+                            }
+                        }
+                        RawNixdMsg::Completion {
+                            file,
+                            base_hash,
+                            byte_offset,
+                            result,
+                        } => {
+                            state.raw_completion_busy = false;
+                            let fresh = current_file.as_deref() == Some(file.as_str())
+                                && current_hash.as_deref() == Some(base_hash.as_str());
+                            if fresh {
+                                state.status = match &result {
+                                    Ok(choices) => format!(
+                                        "nixd completion: {} choice(s) at byte {byte_offset}",
+                                        choices.len()
+                                    ),
+                                    Err(err) => {
+                                        format!("nixd completion {}: {}", err.state, err.message)
+                                    }
+                                };
+                                state.raw_completion_result = Some(result);
+                            } else {
+                                state.raw_completion_context = None;
+                                state.status =
+                                    format!("Discarded stale nixd completion for {file}");
+                            }
+                        }
+                        RawNixdMsg::Hover {
+                            file,
+                            base_hash,
+                            byte_offset,
+                            result,
+                        } => {
+                            state.raw_hover_busy = false;
+                            let fresh = current_file.as_deref() == Some(file.as_str())
+                                && current_hash.as_deref() == Some(base_hash.as_str());
+                            if fresh {
+                                state.status = match &result {
+                                    Ok(Some(text)) => format!(
+                                        "nixd hover: {} bytes at offset {byte_offset}",
+                                        text.len()
+                                    ),
+                                    Ok(None) => "nixd hover: no hover information".to_string(),
+                                    Err(err) => {
+                                        format!("nixd hover {}: {}", err.state, err.message)
+                                    }
+                                };
+                                state.raw_hover_result = Some(result);
+                            } else {
+                                state.status = format!("Discarded stale nixd hover for {file}");
+                            }
+                        }
+                    }
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => {
+                    state.raw_nixd_rx = Some(rx);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    state.raw_diag_busy = false;
+                    state.raw_completion_busy = false;
+                    state.raw_hover_busy = false;
+                    state.status = "Raw nixd worker disconnected".to_string();
                     changed = true;
                 }
             }

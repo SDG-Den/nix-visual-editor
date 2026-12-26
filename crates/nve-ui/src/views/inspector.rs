@@ -9,9 +9,7 @@ use crate::state::{NixdMsg, Shared};
 use crate::util;
 use gtk::prelude::*;
 use gtk::Orientation;
-use nve_model::{
-    Choice, Span, CLASS_EXPRESSION, CLASS_FIELD_ROW, KIND_LITERAL_ATTRSET,
-};
+use nve_model::{Choice, Span, CLASS_EXPRESSION, CLASS_FIELD_ROW, KIND_LITERAL_ATTRSET};
 
 pub fn render(shared: &Shared, ui: &UiRef) {
     clear_container(&ui.inspector_box);
@@ -550,10 +548,7 @@ fn render_actions_card(
             action_count += 1;
 
             let id = node.id.clone();
-            let current = node
-                .name
-                .clone()
-                .unwrap_or_else(|| util::field_label(node));
+            let current = node.name.clone().unwrap_or_else(|| util::field_label(node));
             action_button(
                 &buttons,
                 "Rename",

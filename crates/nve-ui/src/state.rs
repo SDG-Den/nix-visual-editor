@@ -1,10 +1,13 @@
+use crate::raw_support::CompletionSlot;
 use crate::util;
 use nve_edit::{ConflictInfo, ExternalChange, LayoutCache, ViewLayout, Workspace, WorkspaceConfig};
 use nve_model::{
-    ActionResult, ActionSpec, Choice, DocumentModel, FileOverview, LockGraph, ModelNode,
+    ActionResult, ActionSpec, Choice, DocumentModel, FactState, FileOverview, LockGraph, ModelNode,
     CLASS_CONTAINER,
 };
-use nve_tooling::{ActionRunner, EvaluationService, NixdService, NixdStatus, SchemaRuntime};
+use nve_tooling::{
+    ActionRunner, EvaluationService, NixdDiagnostic, NixdService, NixdStatus, SchemaRuntime,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -20,6 +23,65 @@ pub enum NixdMsg {
     Completion {
         target: String,
         result: Result<Vec<Choice>, String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawNixdError {
+    pub state: String,
+    pub message: String,
+}
+
+impl RawNixdError {
+    pub fn from_status(status: &NixdStatus, message: impl Into<String>) -> Self {
+        let message = message.into();
+        let unavailable = status.status.state == FactState::Unavailable
+            || message.to_ascii_lowercase().contains("not found");
+        Self {
+            state: if unavailable {
+                "unavailable".to_string()
+            } else {
+                "error".to_string()
+            },
+            message,
+        }
+    }
+
+    pub fn state_label(&self) -> &'static str {
+        if self.state == "unavailable" {
+            "Unavailable"
+        } else {
+            "Error"
+        }
+    }
+}
+
+pub type RawNixdResult<T> = Result<T, RawNixdError>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawCompletionContext {
+    pub file: String,
+    pub base_hash: String,
+    pub slot: CompletionSlot,
+}
+
+pub enum RawNixdMsg {
+    Diagnostics {
+        file: String,
+        base_hash: String,
+        result: RawNixdResult<Vec<NixdDiagnostic>>,
+    },
+    Completion {
+        file: String,
+        base_hash: String,
+        byte_offset: usize,
+        result: RawNixdResult<Vec<Choice>>,
+    },
+    Hover {
+        file: String,
+        base_hash: String,
+        byte_offset: usize,
+        result: RawNixdResult<Option<String>>,
     },
 }
 
@@ -106,6 +168,14 @@ pub struct AppState {
     pub nixd_completion: Option<Result<Vec<Choice>, String>>,
     pub nixd_completion_target: Option<String>,
     pub nixd_rx: Option<Receiver<NixdMsg>>,
+    pub raw_nixd_rx: Option<Receiver<RawNixdMsg>>,
+    pub raw_diag_busy: bool,
+    pub raw_completion_busy: bool,
+    pub raw_hover_busy: bool,
+    pub raw_diag_result: Option<RawNixdResult<Vec<NixdDiagnostic>>>,
+    pub raw_completion_result: Option<RawNixdResult<Vec<Choice>>>,
+    pub raw_completion_context: Option<RawCompletionContext>,
+    pub raw_hover_result: Option<RawNixdResult<Option<String>>>,
     pub eval_busy: bool,
     pub eval_result: Option<Result<ActionResult, String>>,
     pub eval_attr: String,
@@ -215,6 +285,14 @@ impl AppState {
             nixd_completion: None,
             nixd_completion_target: None,
             nixd_rx: None,
+            raw_nixd_rx: None,
+            raw_diag_busy: false,
+            raw_completion_busy: false,
+            raw_hover_busy: false,
+            raw_diag_result: None,
+            raw_completion_result: None,
+            raw_completion_context: None,
+            raw_hover_result: None,
             eval_busy: false,
             eval_result: None,
             eval_attr: String::new(),
@@ -251,8 +329,7 @@ impl AppState {
         let saved_layout = state.layout.last_file.is_some()
             || state.layout.selected_id.is_some()
             || !state.layout.expanded.is_empty();
-        let saved_expanded: HashSet<String> =
-            state.layout.expanded.iter().cloned().collect();
+        let saved_expanded: HashSet<String> = state.layout.expanded.iter().cloned().collect();
         if let Some(file) = preferred_file {
             state.load_file_with_selection(&file, preferred_selected.as_deref());
             if let Some(note) = recovered_note {
@@ -329,13 +406,24 @@ impl AppState {
         }
     }
 
+    pub fn raw_nixd_busy(&self) -> bool {
+        self.raw_diag_busy || self.raw_completion_busy || self.raw_hover_busy
+    }
+
+    pub fn clear_raw_nixd_results(&mut self) {
+        self.raw_diag_result = None;
+        self.raw_completion_result = None;
+        self.raw_completion_context = None;
+        self.raw_hover_result = None;
+    }
+
     pub fn load_file_with_selection(&mut self, file: &str, preferred_selected: Option<&str>) {
         if !util::is_nix_source(file) {
-            self.status = format!(
-                "Refusing to load non-Nix file {file}; only .nix files open in the editor"
-            );
+            self.status =
+                format!("Refusing to load non-Nix file {file}; only .nix files open in the editor");
             return;
         }
+        self.clear_raw_nixd_results();
         match self.workspace.model(file) {
             Ok(mut model) => {
                 self.schema.enrich(&mut model);
@@ -382,6 +470,7 @@ impl AppState {
                 self.current_file = Some(file.to_string());
                 self.layout.last_file = Some(file.to_string());
                 self.model = Some(model);
+                self.clear_raw_nixd_results();
                 self.status = success_msg.to_string();
                 None
             }
@@ -435,6 +524,7 @@ impl AppState {
                 self.conflicts.retain(|conflict| conflict.file != file);
                 self.external_events.retain(|event| event.file != file);
                 self.raw_last_reveal = None;
+                self.clear_raw_nixd_results();
                 self.status = format!("Reloaded {file}");
                 Ok(file)
             }
@@ -457,7 +547,9 @@ impl AppState {
         let target = self
             .current_file
             .clone()
-            .filter(|file| util::is_nix_source(file) && self.files.iter().any(|existing| existing == file))
+            .filter(|file| {
+                util::is_nix_source(file) && self.files.iter().any(|existing| existing == file)
+            })
             .or_else(|| {
                 if self.files.iter().any(|file| file == "flake.nix") {
                     Some("flake.nix".to_string())
@@ -472,6 +564,7 @@ impl AppState {
             self.current_file = None;
             self.model = None;
             self.selected_id = None;
+            self.clear_raw_nixd_results();
         }
         self.status = "Reloaded repository".to_string();
     }
@@ -500,9 +593,7 @@ impl AppState {
         }
         ViewLayout {
             last_file: self.current_file.clone(),
-            last_tab: Some(
-                util::normalize_editor_tab(Some(self.active_tab.as_str())).to_string(),
-            ),
+            last_tab: Some(util::normalize_editor_tab(Some(self.active_tab.as_str())).to_string()),
             selected_id: self.selected_id.clone(),
             expanded,
             window_width: Some(width),
@@ -562,7 +653,10 @@ mod tests {
         assert_eq!(Section::default(), Section::Editor);
         assert_eq!(Section::ALL.len(), 4);
         for section in Section::ALL {
-            assert_eq!(Section::from_stack_name(section.stack_name()), Some(section));
+            assert_eq!(
+                Section::from_stack_name(section.stack_name()),
+                Some(section)
+            );
             assert!(!section.label().is_empty());
         }
         assert_eq!(Section::from_stack_name("unknown"), None);
@@ -572,9 +666,27 @@ mod tests {
     #[test]
     fn section_names_are_independent_of_the_current_file() {
         // Stack names encode top-level product sections, not files or per-file tabs.
-        let names: Vec<&str> = Section::ALL.iter().map(|section| section.stack_name()).collect();
+        let names: Vec<&str> = Section::ALL
+            .iter()
+            .map(|section| section.stack_name())
+            .collect();
         assert_eq!(names, vec!["editor", "overview", "project", "actions"]);
         assert!(!names.contains(&"flake.lock"));
         assert_eq!(Section::from_stack_name("project"), Some(Section::Project));
+    }
+
+    #[test]
+    fn raw_nixd_errors_report_unavailable_and_error_states() {
+        let mut status = NixdStatus::default();
+        status.status.state = FactState::Unavailable;
+        let unavailable = RawNixdError::from_status(&status, "nixd not found: no such file");
+        assert_eq!(unavailable.state, "unavailable");
+        assert_eq!(unavailable.state_label(), "Unavailable");
+
+        status.status.state = FactState::Error;
+        let error = RawNixdError::from_status(&status, "nixd timed out");
+        assert_eq!(error.state, "error");
+        assert_eq!(error.state_label(), "Error");
+        assert_ne!(unavailable, error);
     }
 }

@@ -1,8 +1,8 @@
 use crate::app::{refresh_all, UiRef};
 use crate::canvas_model::{
-    build_canvas_graph, clamp_zoom, fit_transform, initial_transform, CanvasDropTarget, CanvasField,
-    CanvasGraph, CanvasHit, CanvasHitKind, CanvasNode, CanvasNodeKind, CanvasTransform, EdgeKind,
-    CONTAINER_HEADER_HEIGHT, FIELD_CHIPS_HEIGHT, LINE_HEIGHT,
+    build_canvas_graph, clamp_zoom, fit_transform, initial_transform, CanvasDropTarget,
+    CanvasField, CanvasGraph, CanvasHit, CanvasHitKind, CanvasNode, CanvasNodeKind,
+    CanvasTransform, EdgeKind, CONTAINER_HEADER_HEIGHT, FIELD_CHIPS_HEIGHT, LINE_HEIGHT,
 };
 use crate::dialogs;
 use crate::state::Shared;
@@ -46,45 +46,51 @@ pub fn init(shared: &Shared, ui: &UiRef) {
 fn install_draw(shared: &Shared, ui: &UiRef) {
     let shared = shared.clone();
     let zoom_label = ui.canvas_zoom_label.clone();
-    ui.canvas_area.set_draw_func(move |_area, cr, width, height| {
-        let width = width as f64;
-        let height = height as f64;
-        let prepared = {
-            let mut state = shared.borrow_mut();
-            match state.model.as_ref() {
-                Some(model) => {
-                    let graph = build_canvas_graph(
-                        model,
-                        &state.collapsed,
-                        state.canvas_show_expressions,
-                    );
-                    if state.canvas_needs_fit && width > 20.0 && height > 20.0 {
-                        let fit = initial_transform(graph.bounds, width, height, 28.0);
-                        state.canvas_zoom = fit.zoom;
-                        state.canvas_pan = (fit.pan_x, fit.pan_y);
-                        state.canvas_needs_fit = false;
+    ui.canvas_area
+        .set_draw_func(move |_area, cr, width, height| {
+            let width = width as f64;
+            let height = height as f64;
+            let prepared = {
+                let mut state = shared.borrow_mut();
+                match state.model.as_ref() {
+                    Some(model) => {
+                        let graph = build_canvas_graph(
+                            model,
+                            &state.collapsed,
+                            state.canvas_show_expressions,
+                        );
+                        if state.canvas_needs_fit && width > 20.0 && height > 20.0 {
+                            let fit = initial_transform(graph.bounds, width, height, 28.0);
+                            state.canvas_zoom = fit.zoom;
+                            state.canvas_pan = (fit.pan_x, fit.pan_y);
+                            state.canvas_needs_fit = false;
+                        }
+                        let transform = CanvasTransform {
+                            zoom: clamp_zoom(state.canvas_zoom),
+                            pan_x: state.canvas_pan.0,
+                            pan_y: state.canvas_pan.1,
+                        };
+                        Some((graph, transform, state.selected_id.clone()))
                     }
-                    let transform = CanvasTransform {
-                        zoom: clamp_zoom(state.canvas_zoom),
-                        pan_x: state.canvas_pan.0,
-                        pan_y: state.canvas_pan.1,
-                    };
-                    Some((graph, transform, state.selected_id.clone()))
+                    None => None,
                 }
-                None => None,
-            }
-        };
-        let Some((graph, transform, selected)) = prepared else {
-            zoom_label.set_text("Zoom: 100%");
-            draw_empty(cr, width, height, "No Nix file open. Select a .nix file in the Files sidebar.");
-            return;
-        };
-        zoom_label.set_text(&format!(
-            "Zoom: {}%",
-            (transform.zoom * 100.0).round() as i32
-        ));
-        draw_canvas(cr, width, height, &graph, &transform, selected.as_deref());
-    });
+            };
+            let Some((graph, transform, selected)) = prepared else {
+                zoom_label.set_text("Zoom: 100%");
+                draw_empty(
+                    cr,
+                    width,
+                    height,
+                    "No Nix file open. Select a .nix file in the Files sidebar.",
+                );
+                return;
+            };
+            zoom_label.set_text(&format!(
+                "Zoom: {}%",
+                (transform.zoom * 100.0).round() as i32
+            ));
+            draw_canvas(cr, width, height, &graph, &transform, selected.as_deref());
+        });
 }
 
 fn install_click(shared: &Shared, ui: &UiRef) {
@@ -259,7 +265,11 @@ pub fn begin_field_drop(shared: &Shared, ui: &UiRef, node_id: String, dropped: S
                 .detail
                 .clone()
                 .unwrap_or_else(|| "not editable in source".to_string());
-            (util::field_label(&node), None, format!("Field is read-only: {reason}"))
+            (
+                util::field_label(&node),
+                None,
+                format!("Field is read-only: {reason}"),
+            )
         } else {
             let current = util::field_value_text(model, &node);
             let rel = util::drop_relative_path(&state.repo, &file, &dropped);
@@ -349,10 +359,7 @@ fn handle_double_click(shared: &Shared, ui: &UiRef, hit: &CanvasHit) {
         CanvasHitKind::Expression => {
             let field_id = {
                 let state = shared.borrow();
-                state
-                    .model
-                    .as_ref()
-                    .and_then(|model| {
+                state.model.as_ref().and_then(|model| {
                     crate::canvas_model::find_enclosing_editable_field(model, &hit.id)
                 })
             };
@@ -581,14 +588,7 @@ fn draw_edges(cr: &gtk::cairo::Context, graph: &CanvasGraph) {
         let end_y = target.center_y();
         let reach = ((end_x - start_x).abs() / 2.0).max(42.0);
         cr.move_to(start_x, start_y);
-        cr.curve_to(
-            start_x + reach,
-            start_y,
-            end_x - reach,
-            end_y,
-            end_x,
-            end_y,
-        );
+        cr.curve_to(start_x + reach, start_y, end_x - reach, end_y, end_x, end_y);
         let _ = cr.stroke();
         cr.set_dash(&[], 0.0);
         // Arrow head.
@@ -614,16 +614,18 @@ fn draw_comments(cr: &gtk::cairo::Context, x: f64, y: f64, lines: &[String]) {
 
 fn draw_container(cr: &gtk::cairo::Context, node: &CanvasNode, selected: Option<&str>) {
     if !node.comment_lines.is_empty() {
-        draw_comments(
-            cr,
-            node.rect.x + 4.0,
-            node.rect.y,
-            &node.comment_lines,
-        );
+        draw_comments(cr, node.rect.x + 4.0, node.rect.y, &node.comment_lines);
     }
     let card = node.card_rect;
     // Shadow.
-    rounded_rect(cr, card.x + 2.0, card.y + 3.0, card.width, card.height, 10.0);
+    rounded_rect(
+        cr,
+        card.x + 2.0,
+        card.y + 3.0,
+        card.width,
+        card.height,
+        10.0,
+    );
     cr.set_source_rgba(0.1, 0.15, 0.22, 0.10);
     let _ = cr.fill();
 
@@ -651,7 +653,14 @@ fn draw_container(cr: &gtk::cairo::Context, node: &CanvasNode, selected: Option<
 
     // Header band.
     let header = node.header_rect;
-    rounded_rect(cr, header.x + 1.5, header.y + 1.5, header.width - 3.0, header.height - 2.0, 8.0);
+    rounded_rect(
+        cr,
+        header.x + 1.5,
+        header.y + 1.5,
+        header.width - 3.0,
+        header.height - 2.0,
+        8.0,
+    );
     if is_virtual {
         cr.set_source_rgb(0.925, 0.890, 0.980);
     } else if node.leaf {
@@ -790,7 +799,11 @@ fn draw_field(cr: &gtk::cairo::Context, field: &CanvasField, selected: bool) {
     let _ = cr.show_text(&label);
     let label_width = field.label.chars().count().min(22) as f64 * 6.2;
 
-    let indicator = if field.editable { "editable" } else { "read-only" };
+    let indicator = if field.editable {
+        "editable"
+    } else {
+        "read-only"
+    };
     let indicator_color = if field.editable {
         (0.13, 0.50, 0.25)
     } else {
@@ -878,15 +891,38 @@ fn draw_expression(cr: &gtk::cairo::Context, node: &CanvasNode, selected: Option
     let (fill, border, badge_fill) = if node.compact_literal {
         ((0.96, 0.97, 0.98), (0.68, 0.73, 0.79), (0.90, 0.92, 0.94))
     } else if node.is_list {
-        ((0.992, 0.945, 0.966), (0.780, 0.251, 0.420), (0.98, 0.88, 0.92))
+        (
+            (0.992, 0.945, 0.966),
+            (0.780, 0.251, 0.420),
+            (0.98, 0.88, 0.92),
+        )
     } else if kind == "import" {
-        ((1.0, 0.965, 0.915), (0.851, 0.467, 0.024), (0.99, 0.92, 0.82))
+        (
+            (1.0, 0.965, 0.915),
+            (0.851, 0.467, 0.024),
+            (0.99, 0.92, 0.82),
+        )
     } else if matches!(kind, "call" | "function") {
-        ((0.925, 0.955, 1.0), (0.122, 0.451, 0.820), (0.85, 0.91, 0.99))
-    } else if matches!(kind, "if" | "let" | "with" | "assert" | "binop" | "unary" | "paren") {
-        ((0.955, 0.935, 1.0), (0.549, 0.322, 0.780), (0.90, 0.87, 0.98))
+        (
+            (0.925, 0.955, 1.0),
+            (0.122, 0.451, 0.820),
+            (0.85, 0.91, 0.99),
+        )
+    } else if matches!(
+        kind,
+        "if" | "let" | "with" | "assert" | "binop" | "unary" | "paren"
+    ) {
+        (
+            (0.955, 0.935, 1.0),
+            (0.549, 0.322, 0.780),
+            (0.90, 0.87, 0.98),
+        )
     } else if matches!(kind, "ident" | "select") {
-        ((0.915, 0.98, 0.985), (0.059, 0.545, 0.553), (0.84, 0.95, 0.96))
+        (
+            (0.915, 0.98, 0.985),
+            (0.059, 0.545, 0.553),
+            (0.84, 0.95, 0.96),
+        )
     } else {
         ((0.970, 0.975, 0.985), BORDER, (0.92, 0.93, 0.95))
     };
@@ -952,7 +988,10 @@ fn draw_expression(cr: &gtk::cairo::Context, node: &CanvasNode, selected: Option
         cr.set_source_rgb(0.13, 0.50, 0.25);
         set_font(cr, 8.5, false, false);
         let indicator = "edit";
-        cr.move_to(card.right() - 8.0 - indicator.chars().count() as f64 * 4.8, card.y + 20.0);
+        cr.move_to(
+            card.right() - 8.0 - indicator.chars().count() as f64 * 4.8,
+            card.y + 20.0,
+        );
         let _ = cr.show_text(indicator);
     }
 
@@ -973,11 +1012,25 @@ fn draw_expression(cr: &gtk::cairo::Context, node: &CanvasNode, selected: Option
 const EXPR_HEADER_TOP: f64 = 30.0;
 
 fn draw_selected_outline(cr: &gtk::cairo::Context, card: crate::canvas_model::Rect) {
-    rounded_rect(cr, card.x - 2.0, card.y - 2.0, card.width + 4.0, card.height + 4.0, 12.0);
+    rounded_rect(
+        cr,
+        card.x - 2.0,
+        card.y - 2.0,
+        card.width + 4.0,
+        card.height + 4.0,
+        12.0,
+    );
     cr.set_source_rgba(ACCENT.0, ACCENT.1, ACCENT.2, 0.28);
     cr.set_line_width(6.0);
     let _ = cr.stroke();
-    rounded_rect(cr, card.x - 1.0, card.y - 1.0, card.width + 2.0, card.height + 2.0, 11.0);
+    rounded_rect(
+        cr,
+        card.x - 1.0,
+        card.y - 1.0,
+        card.width + 2.0,
+        card.height + 2.0,
+        11.0,
+    );
     cr.set_source_rgb(ACCENT.0, ACCENT.1, ACCENT.2);
     cr.set_line_width(2.8);
     let _ = cr.stroke();

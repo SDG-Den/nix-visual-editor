@@ -360,7 +360,10 @@ pub fn completion_can_replace(text: &str, slot: &CompletionSlot) -> bool {
 /// Replaces the captured completion slot with `value`.
 pub fn completion_replace(text: &str, slot: &CompletionSlot, value: &str) -> CompletionEdit {
     if !completion_can_replace(text, slot) {
-        return completion_insert(text, slot.cursor_byte, value);
+        return CompletionEdit {
+            text: text.to_string(),
+            cursor_byte: util::clamp_char_boundary(text, slot.cursor_byte.min(text.len())),
+        };
     }
     let mut new_text = String::with_capacity(text.len() + value.len());
     new_text.push_str(&text[..slot.start_byte]);
@@ -387,7 +390,10 @@ pub fn completion_insert(text: &str, cursor_byte: usize, value: &str) -> Complet
 
 pub fn completion_line_preview(text: &str, cursor_byte: usize) -> String {
     let cursor = util::clamp_char_boundary(text, cursor_byte.min(text.len()));
-    let line_start = text[..cursor].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let line_start = text[..cursor]
+        .rfind('\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
     let line_end = text[cursor..]
         .find('\n')
         .map(|offset| cursor + offset)
@@ -435,8 +441,8 @@ mod tests {
         // Mid-character byte offsets clamp down to a valid boundary.
         assert_eq!(byte_to_char_offset(text, 1), 0);
         assert_eq!(byte_to_char_offset(text, 3), 1);
-        assert_eq!(byte_to_char_offset(text, text.len()), 3);
-        assert_eq!(byte_to_char_offset(text, 999), 3);
+        assert_eq!(byte_to_char_offset(text, text.len()), 4);
+        assert_eq!(byte_to_char_offset(text, 999), 4);
     }
 
     #[test]
@@ -480,7 +486,9 @@ mod tests {
         }
         // The string range covering the two-byte 'é' was converted by chars.
         assert!(spans.iter().any(|span| span.kind == HighlightKind::String));
-        assert!(spans.iter().all(|span| span.kind != HighlightKind::Whitespace));
+        assert!(spans
+            .iter()
+            .all(|span| span.kind != HighlightKind::Whitespace));
         assert!(spans.iter().all(|span| span.kind != HighlightKind::Other));
     }
 
@@ -554,14 +562,22 @@ mod tests {
             },
         ];
         let spans = diag_tag_spans(source, &diagnostics);
-        assert_eq!(spans.len(), 1);
-        assert_eq!(spans[0].start_char, 1);
-        assert_eq!(spans[0].end_char, source.chars().count() as i32);
-        assert_eq!(spans[0].severity, "error");
+        assert_eq!(spans.len(), 2);
+        let char_count = source.chars().count() as i32;
+        assert_eq!(spans[0].start_char, 0);
+        assert_eq!(spans[0].end_char, 2);
+        assert_eq!(spans[0].severity, "warning");
+        assert_eq!(spans[1].start_char, 2);
+        assert_eq!(spans[1].end_char, char_count);
+        assert_eq!(spans[1].severity, "error");
+        assert!(spans[0].end_char <= spans[1].start_char);
         assert_eq!(diagnostic_tag_name("WARNING"), "nve-diag-warning");
         assert_eq!(diagnostic_tag_name("information"), "nve-diag-info");
         assert_eq!(diagnostic_tag_name("hint"), "nve-diag-hint");
-        assert_ne!(diagnostic_background("error"), diagnostic_background("warning"));
+        assert_ne!(
+            diagnostic_background("error"),
+            diagnostic_background("warning")
+        );
     }
 
     #[test]
@@ -614,7 +630,8 @@ mod tests {
         let changed = "αβ config.changed";
         assert!(!completion_can_replace(changed, &slot));
         let fallback = completion_replace(changed, &slot, "new");
-        assert_eq!(fallback.text, "αβ config.changednew");
+        assert_eq!(fallback.text, changed);
+        assert!(fallback.cursor_byte <= changed.len());
 
         let edit = completion_insert("ab", 1, "X");
         assert_eq!(edit.text, "aXb");
@@ -625,6 +642,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(suggestion_text(&choice), "name");
-        assert_eq!(completion_line_preview("let x = 1;\nlet y = 2;", 20), "let y = 2;");
+        assert_eq!(
+            completion_line_preview("let x = 1;\nlet y = 2;", 20),
+            "let y = 2;"
+        );
     }
 }

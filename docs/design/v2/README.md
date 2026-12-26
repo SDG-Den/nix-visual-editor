@@ -232,15 +232,26 @@ Every field is described by independent dimensions.
 
 ## 8. Views and ownership
 
-### 8.1 Structural view
+### 8.0 Application shell and per-file views
 
-Shows source attrset containers, virtual containers, leaf panels, FieldRows, list structures, wrapper nodes, and expression field values for one file. Cross-file merged results are excluded.
+Repository-level sections are `Editor`, `Overview`, `Project`, and `Actions`, with a persistent Files sidebar listing `.nix` source files only. `flake.lock` is lock data, not a Nix source file, and never produces Nix parse diagnostics.
 
-### 8.2 Expression view
+The per-file Editor has two views:
 
-Shows expression graph nodes: literals, references, selections, function nodes, application nodes, operators, conditionals, assertions, list nodes, container references, imports, binding scope nodes, `with` open scope nodes, wrapper nodes, strictness annotations, and open or error nodes. CLI commands and file overview nodes are excluded.
+- `Canvas` is the primary visual editor. It renders structural and expression content on one spatial canvas: container panels, virtual containers, leaf panels, FieldRows, list structures, expression nodes, and typed links. Containers collapse and expand. Canvas interactions include selection, pan, zoom, fit, drag and drop, and inspector edit actions.
+- `Raw text` is the canonical fallback editor. It applies syntax highlighting from rnix token spans and exposes explicit nixd diagnostics, completion, and hover actions with explicit states.
+
+### 8.1 Structural view content
+
+Rendered on the per-file Canvas. Shows source attrset containers, virtual containers, leaf panels, FieldRows, list structures, wrapper nodes, and expression field values for one file. Cross-file merged results are excluded.
+
+### 8.2 Expression view content
+
+Rendered on the per-file Canvas as expression nodes linked to field rows and containers. Shows expression graph nodes: literals, references, selections, function nodes, application nodes, operators, conditionals, assertions, list nodes, container references, imports, binding scope nodes, `with` open scope nodes, wrapper nodes, strictness annotations, and open or error nodes. CLI commands and file overview nodes are excluded.
 
 ### 8.3 File overview view
+
+Repository-level section.
 
 Nodes: source file, directory, root flake, nested flake, flake input, lock file and lock node, external input, channel, registry entry, store path, non-Nix data file, opaque secret reference, template, standalone entry point.
 
@@ -255,15 +266,15 @@ Excluded: flake outputs and re-exports, render previews, generated files and bui
 
 ### 8.4 Project semantic view
 
-Read-only derived view containing option paths, declarations, definitions, contributors, merge results, priorities, conflicts, cross-file references, flake outputs and checks, packages, per-system instances as instance tags on semantic nodes, transposition mappings, and evaluation-derived values with provenance and state.
+Repository-level section. Read-only derived view containing option paths, declarations, definitions, contributors, merge results, priorities, conflicts, cross-file references, flake outputs and checks, packages, per-system instances as instance tags on semantic nodes, transposition mappings, and evaluation-derived values with provenance and state.
 
 Nodes link to contributing source anchors when known. Nodes without anchors are read-only. No comments. Editing routes through source-targeted actions.
 
 ### 8.5 Inspector, raw text, and action layer
 
-- Inspector shows metadata, provenance, semantic state, evaluation previews, lock freshness, ordering metadata, and runtime notes.
-- Raw text is canonical and always available.
-- Action layer contains external commands, builders, checks, updates, builds, deployments, formatter runs, and other tool operations.
+- Inspector shows metadata, provenance, semantic state, evaluation previews, lock freshness, ordering metadata, runtime notes, and selected-node actions on the Canvas.
+- Raw text is canonical and always available. It shows syntax highlighting from rnix token spans plus explicit nixd diagnostics, completion, and hover results with idle, loading, ready, unavailable, and error states.
+- Action layer is a repository-level section containing external commands, builders, checks, updates, builds, deployments, formatter runs, and other tool operations.
 
 ## 9. Expression graph details
 

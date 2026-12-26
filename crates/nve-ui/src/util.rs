@@ -610,7 +610,10 @@ pub fn is_nix_source(file: &str) -> bool {
 }
 
 pub fn filter_nix_files(files: impl IntoIterator<Item = String>) -> Vec<String> {
-    files.into_iter().filter(|file| is_nix_source(file)).collect()
+    files
+        .into_iter()
+        .filter(|file| is_nix_source(file))
+        .collect()
 }
 
 /// Old layout caches may contain per-file tab names from the previous UI.

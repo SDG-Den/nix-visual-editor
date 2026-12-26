@@ -242,13 +242,7 @@ impl NixdService {
             .unwrap_or_else(|_| root_abs.join(file));
         let file_uri = format!("file://{}", file_abs.display());
 
-        let result = run_lsp_diagnostics(
-            &mut client,
-            &root_abs,
-            &root_uri,
-            &file_uri,
-            &content,
-        );
+        let result = run_lsp_diagnostics(&mut client, &root_abs, &root_uri, &file_uri, &content);
 
         match result {
             Ok(diagnostics) => {
@@ -616,10 +610,7 @@ fn parse_completion_items(result: &Value) -> Vec<Choice> {
     choices
 }
 
-fn parse_publish_diagnostics(
-    params: &Value,
-    source: &str,
-) -> Result<Vec<NixdDiagnostic>, String> {
+fn parse_publish_diagnostics(params: &Value, source: &str) -> Result<Vec<NixdDiagnostic>, String> {
     let items = params
         .get("diagnostics")
         .and_then(Value::as_array)
@@ -633,13 +624,21 @@ fn parse_publish_diagnostics(
         let start = range
             .and_then(|range| range.get("start"))
             .map(|position| {
-                lsp_position_to_source_offset(source, json_u32(position, "line"), json_u32(position, "character"))
+                lsp_position_to_source_offset(
+                    source,
+                    json_u32(position, "line"),
+                    json_u32(position, "character"),
+                )
             })
             .unwrap_or(0);
         let end = range
             .and_then(|range| range.get("end"))
             .map(|position| {
-                lsp_position_to_source_offset(source, json_u32(position, "line"), json_u32(position, "character"))
+                lsp_position_to_source_offset(
+                    source,
+                    json_u32(position, "line"),
+                    json_u32(position, "character"),
+                )
             })
             .unwrap_or(start);
         let end = end.max(start);
@@ -766,10 +765,7 @@ fn source_position_to_lsp_position(source: &str, line: u32, col: u32) -> (u32, u
     while offset > start && !source.is_char_boundary(offset) {
         offset -= 1;
     }
-    let utf16: usize = source[start..offset]
-        .chars()
-        .map(char::len_utf16)
-        .sum();
+    let utf16: usize = source[start..offset].chars().map(char::len_utf16).sum();
     (
         u32::try_from(line0).unwrap_or(u32::MAX),
         u32::try_from(utf16).unwrap_or(u32::MAX),

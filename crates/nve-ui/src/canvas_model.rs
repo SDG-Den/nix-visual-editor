@@ -178,7 +178,6 @@ impl CanvasNode {
     pub fn is_container(&self) -> bool {
         self.kind == CanvasNodeKind::Container
     }
-
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,7 +293,6 @@ impl CanvasGraph {
         }
         None
     }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -379,11 +377,7 @@ pub fn fit_transform(
         .clamp(MIN_ZOOM, MAX_ZOOM);
     let pan_x = (vw - bounds.width * zoom) / 2.0 - bounds.x * zoom;
     let pan_y = (vh - bounds.height * zoom) / 2.0 - bounds.y * zoom;
-    CanvasTransform {
-        zoom,
-        pan_x,
-        pan_y,
-    }
+    CanvasTransform { zoom, pan_x, pan_y }
 }
 
 /// Finds the nearest editable field row enclosing an expression node.
@@ -877,10 +871,8 @@ impl<'a> GraphBuilder<'a> {
                 .unwrap_or(0);
             (200.0 + (longest as f64 * 2.0).min(100.0)).clamp(200.0, 300.0)
         };
-        let card_height = 12.0
-            + EXPRESSION_HEADER_HEIGHT
-            + preview.len() as f64 * LINE_HEIGHT
-            + 10.0;
+        let card_height =
+            12.0 + EXPRESSION_HEADER_HEIGHT + preview.len() as f64 * LINE_HEIGHT + 10.0;
         let logical = LogicalNode {
             id: node.id.clone(),
             kind: CanvasNodeKind::Expression,
@@ -979,11 +971,7 @@ impl<'a> GraphBuilder<'a> {
                 .unwrap_or(0);
             logical[index].column = parent_column;
         }
-        let max_column = logical
-            .iter()
-            .map(|node| node.column)
-            .max()
-            .unwrap_or(0);
+        let max_column = logical.iter().map(|node| node.column).max().unwrap_or(0);
         let mut column_widths = vec![0.0_f64; max_column + 1];
         for node in &logical {
             if node.width > column_widths[node.column] {
@@ -1109,8 +1097,7 @@ impl<'a> GraphBuilder<'a> {
 }
 
 pub fn canvas_field_height(field: &CanvasField) -> f64 {
-    8.0
-        + field.comment_lines.len() as f64 * COMMENT_LINE_HEIGHT
+    8.0 + field.comment_lines.len() as f64 * COMMENT_LINE_HEIGHT
         + FIELD_TITLE_HEIGHT
         + FIELD_CHIPS_HEIGHT
         + field.preview_lines.len() as f64 * LINE_HEIGHT
@@ -1227,8 +1214,20 @@ mod tests {
             editable: true,
             ..Default::default()
         };
-        let f1 = field("f1", "c1", "description", &["meta", "description"], "\"hello\"");
-        let f_scalar = field("f_scalar", "root", "description", &["description"], "\"root description\"");
+        let f1 = field(
+            "f1",
+            "c1",
+            "description",
+            &["meta", "description"],
+            "\"hello\"",
+        );
+        let f_scalar = field(
+            "f_scalar",
+            "root",
+            "description",
+            &["description"],
+            "\"root description\"",
+        );
         let e_call = ModelNode {
             id: "e_call".into(),
             class: "expression".into(),
@@ -1257,7 +1256,13 @@ mod tests {
             editable: true,
             ..Default::default()
         };
-        let f_arg = field("f_arg", "c_arg", "enabled", &["description", "arg0", "enabled"], "true");
+        let f_arg = field(
+            "f_arg",
+            "c_arg",
+            "enabled",
+            &["description", "arg0", "enabled"],
+            "true",
+        );
         let list = ModelNode {
             id: "list".into(),
             class: "expression".into(),
@@ -1324,7 +1329,10 @@ mod tests {
         let graph = build_canvas_graph(&model, &HashSet::new(), true);
         assert!(graph.node("root").unwrap().is_container());
         assert!(graph.node("c1").unwrap().leaf);
-        assert_eq!(graph.node("e_call").unwrap().kind, CanvasNodeKind::Expression);
+        assert_eq!(
+            graph.node("e_call").unwrap().kind,
+            CanvasNodeKind::Expression
+        );
         assert!(graph.node("c_arg").unwrap().is_container());
         assert!(graph.node("list").unwrap().is_list);
         // literal scalar field values are inline and not separate expression nodes
@@ -1342,22 +1350,18 @@ mod tests {
             .edges
             .iter()
             .any(|e| e.source == "root" && e.target == "c1" && e.kind == EdgeKind::Containment));
-        assert!(graph
-            .edges
-            .iter()
-            .any(|e| e.source == "f_scalar" && e.target == "e_call" && e.kind == EdgeKind::FieldValue));
-        assert!(graph
-            .edges
-            .iter()
-            .any(|e| e.source == "e_call" && e.target == "c_arg" && e.kind == EdgeKind::Application));
-        assert!(graph
-            .edges
-            .iter()
-            .any(|e| e.source == "list" && e.target == "el_container" && e.kind == EdgeKind::ListMembership));
-        assert!(graph
-            .edges
-            .iter()
-            .any(|e| e.source == "list" && e.target == "el_str" && e.kind == EdgeKind::ListMembership));
+        assert!(graph.edges.iter().any(|e| e.source == "f_scalar"
+            && e.target == "e_call"
+            && e.kind == EdgeKind::FieldValue));
+        assert!(graph.edges.iter().any(|e| e.source == "e_call"
+            && e.target == "c_arg"
+            && e.kind == EdgeKind::Application));
+        assert!(graph.edges.iter().any(|e| e.source == "list"
+            && e.target == "el_container"
+            && e.kind == EdgeKind::ListMembership));
+        assert!(graph.edges.iter().any(|e| e.source == "list"
+            && e.target == "el_str"
+            && e.kind == EdgeKind::ListMembership));
 
         // Reference/scope links supplied by the model become scope edges.
         let mut linked = sample_model();
@@ -1370,9 +1374,12 @@ mod tests {
             ..Default::default()
         });
         let graph = build_canvas_graph(&linked, &HashSet::new(), true);
-        assert!(graph.edges.iter().any(|edge| edge.kind == EdgeKind::ScopeReference
-            && edge.source == "e_call"
-            && edge.target == "c_arg"));
+        assert!(graph
+            .edges
+            .iter()
+            .any(|edge| edge.kind == EdgeKind::ScopeReference
+                && edge.source == "e_call"
+                && edge.target == "c_arg"));
     }
 
     #[test]
