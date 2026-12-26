@@ -1,6 +1,13 @@
+# Ignore Rust build output
+target
+
 # Ignore build outputs from performing a nix-build or `nix build` command
 result
 result-*
+
+# Ignore Python bytecode cache
+__pycache__/
+*.pyc
 
 # Ignore automatically generated direnv output
 .direnv

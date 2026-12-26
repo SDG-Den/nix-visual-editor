@@ -1,6 +1,6 @@
 # Nix Visual Editor: V2 Implementation Plan
 
-Status: draft implementation plan, updated so Part 1 is a self-hosted functional editor for its own flake and repository.
+Status: draft implementation plan, updated so Part 1 is a self-hosted functional editor for its own flake and repository, using Rust with a GTK4 local UI.
 
 Authority: `docs/design/v2/README.md` is the authoritative design. `DRAFT.md` and V1 documents are historical.
 
@@ -78,7 +78,7 @@ The own repository is the integration test. The editor must open itself, represe
 | `nix/checks/` | Flake checks |
 | `crates/nve-*` | Rust core crates from section 4, starting with `nve-model`, `nve-syntax`, `nve-analysis`, `nve-anchors`, `nve-structure`, `nve-expr`, `nve-edit`, `nve-session`, `nve-persist`, `nve-layout`, `nve-testkit`, plus tooling/schema/action crates as needed |
 | `crates/nve-cli` or app model mode | Headless model dump and intent runner for tests and demos |
-| `ui/` or `crates/nve-ui/` | UI shell chosen by stack gate |
+| `crates/nve-ui/` | GTK4 local UI crate |
 | `tests/fixtures/` | Nix fixtures and golden model snapshots |
 | `docs/design/v2/stack-decision.md` | Stack decision record |
 
@@ -88,8 +88,9 @@ Build rules:
 - Commit `Cargo.lock`.
 - Pin `rnix` through Cargo.
 - Do not add flake-parts, flake-utils, Fenix, Crane, or Naersk to the project flake for Part 1.
-- Keep core crates independent of UI dependencies.
-- Use deterministic JSON DTOs with byte offsets and source hashes for model output.
+- Keep core crates independent of GTK and other UI dependencies.
+- Use deterministic JSON DTOs with byte offsets and source hashes for headless model output and fixtures; the GTK UI consumes Rust APIs directly.
+- Package GTK4, libadwaita, and wrapper hooks in `package.nix`, not in the NixOS module.
 - Package runtime dependencies in `package.nix`, not in the NixOS module.
 - Target `x86_64-linux` for Part 1. Add other systems later.
 
@@ -233,32 +234,26 @@ Editing UI requirements:
 - Every pointer action has a keyboard equivalent.
 - No secret content enters view state, cache, logs, or previews.
 
-### 2.8 UI stack decision gate
+### 2.8 UI stack decision
 
-Core is Rust and `rnix`. UI toolkit is undecided.
+The UI stack is decided: Rust core with `rnix` and a GTK4 local UI using `libadwaita`, matching the ojuny local UI convention. The application is a local desktop process with direct repository filesystem access. There is no browser frontend and no local HTTP server. The decision record is `docs/design/v2/stack-decision.md`.
 
-Candidates:
-
-- Rust core plus web UI in Tauri, using DOM or canvas.
-- Rust core plus native Rust toolkit such as egui, iced, or Slint.
-
-Evaluate:
+P1-01 proves the stack against:
 
 - Container and field-row rendering with many rows.
-- Canvas navigation and drag-and-drop.
+- Canvas or drawing-area navigation and drag-and-drop.
 - Text input and raw fallback support.
 - File drop and native file dialogs.
-- Headless smoke-test feasibility.
-- NixOS packaging requirements.
-- One-language build simplicity versus UI iteration speed.
+- Headless smoke-test feasibility under `xvfb-run`.
+- NixOS packaging requirements with `wrapGAppsHook4`, GTK4, and libadwaita.
+- One-language build simplicity.
 
 Gate deliverable:
 
 - Short decision record.
-- Packaged blank-window proof containing a canvas, text input, and file-drop event log.
+- Packaged GTK4 blank-window proof containing a canvas or drawing area, text input, and file-drop event log.
 - Headless view-model or event-load feasibility note.
-- Core and JSON model independent of UI choice.
-- Fixed decision deadline and one decision owner.
+- Core model and view-model API independent of the GTK UI crate.
 
 ### 2.9 Part 1 checks
 
@@ -271,7 +266,7 @@ Gate deliverable:
 - `schemaAndSemantics`: pinned catalog/schema subset, schema fallback states, nixd fake states and optional integration, evaluation policy states, lock graph and freshness.
 - `lockUpdate`: lock update preview and apply on temporary copy; repository untouched until apply; stale preimage rejected.
 - `nixosModuleEval`: evaluate NixOS configuration with module imported; enable adds package to `systemPackages`, disable does not.
-- `uiSmoke`: if toolkit supports headless view-model and intent dispatch, assert edit intents produce model changes through core and render states update. Otherwise UI view-model unit tests plus manual demo.
+- `uiSmoke`: GTK view-model and intent dispatch tests assert edit intents produce model changes through core and render states update; use `xvfb-run` where a display is needed.
 - All checks run from `nix flake check`.
 
 ### 2.10 Part 1 acceptance and demo
@@ -295,14 +290,14 @@ Gate deliverable:
 9. Verify schema panels for module fields use pinned catalog data and fall back to generic rows when missing or stale.
 10. Verify lock freshness and update preview/apply on a temporary copy; no unconfirmed mutation.
 11. Verify external edit conflict handling and crash recovery using fakes and workspace tests.
-12. In a disposable `x86_64-linux` NixOS VM, import `nixosModules.default`, enable `programs.nix-visual-editor`, rebuild, and launch installed executable. Do not switch a host system.
+12. In a disposable `x86_64-linux` NixOS VM, import `nixosModules.default`, enable `programs.nix-visual-editor`, rebuild, and launch the installed GTK executable. Do not switch a host system.
 13. Confirm no editor metadata is written to repository files and `git status` is clean after view-only operations.
 
 ### 2.11 Part 1 task list
 
 | ID | Deliverable | Depends on | Done when |
 |----|-------------|------------|-----------|
-| P1-01 | UI stack gate and decision record | none | Packaged proof with canvas, text input, drop log; headless feasibility note; decision recorded |
+| P1-01 | UI stack decision record and GTK4 proof | none | `docs/design/v2/stack-decision.md` recorded; GTK4 proof with canvas or drawing area, text input, drop log; headless feasibility note |
 | P1-02 | Flake, package, dev shell, checks scaffold; own simple flake | none | `nix build`, `nix develop`, `nix flake check` run; flake outputs in section 2.3 exist |
 | P1-03 | NixOS module and module evaluation check | P1-02 | `programs.nix-visual-editor.enable` and `.package` work; eval check passes |
 | P1-04 | Frozen core contracts and crate skeleton (CE-00, F0) | P1-02 | Model, anchor, field, link, edit, provider, persistence contracts compile and are documented |

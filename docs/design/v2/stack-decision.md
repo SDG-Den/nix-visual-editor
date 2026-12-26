@@ -4,19 +4,22 @@ Status: Part 1 decision.
 
 ## Decision
 
-Part 1 uses a Rust core with `rnix` and a local web UI served by the Rust binary. The frontend uses DOM, SVG, and plain JavaScript.
+Part 1 uses a Rust core with `rnix` and a GTK4 local UI using `libadwaita` through the Rust GTK bindings. The application is a local desktop process with direct repository filesystem access. There is no browser frontend and no local HTTP server.
 
 ## Rationale
 
-- Keeps core and UI in one build path without a native GUI dependency stack in the Nix package.
-- Supports canvas or SVG graph rendering, field forms, text editing, file drag and drop, and keyboard alternatives.
-- Allows headless model and intent tests without a display server.
-- Keeps the JSON model boundary independent so the same core and frontend can be embedded in Tauri or another shell later.
+- Matches the ojuny local UI convention: Rust with GTK for local applications; Go web UI is reserved for applications that are specifically web UIs.
+- Gives the UI direct local filesystem access for repository files, watchers, and file drop.
+- Keeps the core language model, edit engine, persistence, and tooling in Rust with an in-process view-model boundary.
+- Uses native GTK widgets for forms, text editing, file dialogs, drag and drop, and keyboard access.
+- Supports custom drawing for structural and graph views inside the same application process.
+- Keeps GTK dependencies in the UI crate and `package.nix`, with core crates independent of UI dependencies.
+- Supports headless model and intent tests without a display server, with GUI tests under `xvfb-run`.
 
 ## Part 1 proof
 
-The binary serves the UI on `127.0.0.1`, exposes the document model through JSON endpoints, and opens a browser URL when available. The NixOS module installs the package; no daemon is started.
+The application opens a GTK4 window and loads the target repository directly. It exposes no HTTP server and launches no browser. The NixOS module installs the package; no daemon is started.
 
 ## Later options
 
-A native shell or Tauri shell can replace the browser window once the core model and interaction protocol are stable.
+None for the UI stack in Part 1. Future UI changes remain within the Rust and GTK local UI convention unless the user changes the stack decision.

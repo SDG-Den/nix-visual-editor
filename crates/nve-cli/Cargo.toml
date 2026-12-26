@@ -1,0 +1,17 @@
+[package]
+name = "nve-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nve-cli"
+path = "src/main.rs"
+
+[dependencies]
+nve-model.workspace = true
+nve-syntax.workspace = true
+nve-edit.workspace = true
+nve-tooling.workspace = true
+serde.workspace = true
+serde_json.workspace = true

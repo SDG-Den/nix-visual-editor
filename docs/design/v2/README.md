@@ -1,6 +1,6 @@
 # Nix Visual Editor: V2 Draft Design
 
-Status: draft v2, revised after the V2 annotation audit.
+Status: draft v2, revised after the V2 annotation audit and the UI stack decision.
 
 This document supersedes `docs/design/v1/README.md`.
 
@@ -16,6 +16,7 @@ Core constraints:
 - Preserve round-trip stability.
 - Support drag-and-drop, including file drag that creates a relative path reference.
 - Keep the model modular.
+- Use the ojuny local UI convention: a Rust core with a GTK4 desktop UI that accesses the repository filesystem directly.
 - Show available inputs, bindings, module arguments, and references in the current scope.
 - Start fields as search-first selectors only where valid choices are knowable.
 
